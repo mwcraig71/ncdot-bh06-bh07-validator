@@ -810,6 +810,28 @@ async function gpTool(){
   return GPTOOL;
 }
 const BFIELDS='BRDG_NBR,COUNTY,DIVISION,ROUTE,RTE_ID,MP,F_CARRIED,FTR_INTRSC,SERVICEON,SERVICEUNDER,RD_ANGLE,MAINT_RESP,FUNC_CLASS,LAT_DD,LONG_DD,BRDG_TYP_NM,AADT,DETOUR_LEN';
+/* The fields the tool would like from the bridge layer, cut down to the ones the
+   layer actually has. ArcGIS refuses the whole query ("Failed to execute query")
+   if outFields names a single field it does not carry, and in late 2026 NCDOT
+   took DETOUR_LEN off the public bridge layer: every run then failed with "no
+   structures loaded". So the layer is asked once per session what it carries,
+   and a field it has dropped is left out instead of taking the tool down.
+   BMISSING names what was dropped, so B.H.17 can say it was not published
+   rather than call the bridge "not coded". */
+let BFIELDS_LIVE=null, BMISSING=new Set();
+async function bfields(){
+  if(BFIELDS_LIVE) return BFIELDS_LIVE;
+  try{
+    const res=await fetch(BRIDGES+'?f=json');
+    const j=res.ok? await res.json() : null;
+    const have=new Set(((j&&j.fields)||[]).map(f=>String(f.name).toUpperCase()));
+    if(!have.size) return BFIELDS;           /* no schema: ask for everything, as before */
+    const want=BFIELDS.split(',');
+    BMISSING=new Set(want.filter(f=>!have.has(f.toUpperCase())));
+    BFIELDS_LIVE=want.filter(f=>have.has(f.toUpperCase())).join(',');
+    return BFIELDS_LIVE;
+  }catch(e){ return BFIELDS; }
+}
 
 const CLASS={'1':{p:'I',n:'Interstate'},'2':{p:'US',n:'US Route'},'3':{p:'NC',n:'NC Route'},
   '4':{p:'SR',n:'Secondary route'},'5':{p:'NS',n:'Non-system (municipal/private)'},
@@ -1598,7 +1620,7 @@ async function run(){
   try{ where=buildWhere(); }catch(e){ toast(e.message,4200); return false; }
   busy(true,'Loading bridges','contacting NCDOT',4);
   try{
-    ALL=await queryAll(BRIDGES,where,BFIELDS,n=>busy(true,'Loading bridges',n.toLocaleString()+' records',Math.min(92,n/230)));
+    ALL=await queryAll(BRIDGES,where,await bfields(),n=>busy(true,'Loading bridges',n.toLocaleString()+' records',Math.min(92,n/230)));
     ROUTELEN={}; DEEP=false; LOCATED=false;
     ALL.forEach(b=>{b._off=null;b._offFor=null;b._offStale=false;b._fix=null;b._derived=null;
       b._snbi=SNBI.get(String(b.BRDG_NBR).trim())||null;});
@@ -2854,6 +2876,7 @@ const bnKey=b=>String(b&&b.BRDG_NBR!=null?b.BRDG_NBR:'').trim();
 /* B.H.17 decoded. The number and what NCDOT means by it travel together. */
 function bh17(b){
   const raw=b?b.DETOUR_LEN:null;
+  if(BMISSING.has('DETOUR_LEN')) return {code:null,kind:'blank',label:'not published (NCDOT removed DETOUR_LEN from its bridge layer)'};
   if(raw==null||String(raw).trim()==='') return {code:null,kind:'blank',label:'not coded'};
   const c=Number(raw);
   if(!isFinite(c)) return {code:null,kind:'blank',label:'not a number ('+raw+')'};
@@ -5566,7 +5589,7 @@ async function verifyQueue(){
   if(still.length){
     try{
       const j=await esriQuery(BRIDGES,{where:"BRDG_NBR IN ("+still.map(x=>"'"+String(x).replace(/'/g,"")+"'").join(',')+")",
-        outFields:BFIELDS, returnGeometry:'false'},true);
+        outFields:await bfields(), returnGeometry:'false'},true);
       (j.features||[]).forEach(f=>{const a=f.attributes;
         APPR.coords.set(String(a.BRDG_NBR).trim(),{lat:a.LAT_DD,lon:a.LONG_DD,county:a.COUNTY,rid:a.RTE_ID,mp:mp3(a.MP)});});
     }catch(e){}
