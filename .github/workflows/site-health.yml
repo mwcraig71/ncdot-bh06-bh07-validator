@@ -1,0 +1,97 @@
+# Weekly check that the public validator site works, not just that it answers.
+# tools/site-health.js opens the live site in Chromium and checks the bundled map
+# library, the map and tiles, NCDOT's bridge layer and Supabase.
+#
+# When it fails (twice, five minutes apart, so a passing blip does not alarm),
+# it opens an issue assigned to the repository owner, or comments on the one
+# already open. GitHub emails the assignee. When the site recovers, the issue is
+# closed with a note. A failed scheduled run also sends GitHub's own
+# "Run failed" email to whoever last edited the schedule below.
+name: Site health
+
+on:
+  schedule:
+    # Mondays 13:00 UTC = 8:00 AM Eastern in winter, 9:00 AM in summer (EDT).
+    - cron: '0 13 * * 1'
+  workflow_dispatch: {}
+  pull_request:
+    paths:
+      - '.github/workflows/site-health.yml'
+      - 'tools/site-health.js'
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: site-health
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install Playwright and Chromium
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Check the live site
+        id: check
+        run: |
+          if node tools/site-health.js; then
+            echo "result=pass" >> "$GITHUB_OUTPUT"
+          else
+            echo "First attempt failed; trying again in 5 minutes."
+            sleep 300
+            if node tools/site-health.js; then
+              echo "result=pass" >> "$GITHUB_OUTPUT"
+            else
+              echo "result=fail" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+          cat site-health-report.md >> "$GITHUB_STEP_SUMMARY"
+
+      # Issues are only opened or closed by the weekly and manual runs, never by a
+      # pull request that edits this check.
+      - name: Open or update the "site is down" issue
+        if: steps.check.outputs.result == 'fail' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          TITLE="Validator site health check failed"
+          BODY="$(cat site-health-report.md)"$'\n\n'"Run log: $RUN_URL"$'\n\n'"Site: https://mwcraig71.github.io/ncdot-bh06-bh07-validator/"
+          NUM=$(gh api "repos/$GITHUB_REPOSITORY/issues?state=open&per_page=100" \
+                  --jq "map(select(.title == \"$TITLE\"))[0].number // empty")
+          if [ -n "$NUM" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/issues/$NUM/comments" -f body="Still failing. $BODY" > /dev/null
+            gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$NUM/assignees" -f "assignees[]=$GITHUB_REPOSITORY_OWNER" > /dev/null
+          else
+            gh api "repos/$GITHUB_REPOSITORY/issues" -f title="$TITLE" -f body="$BODY" \
+              -f "assignees[]=$GITHUB_REPOSITORY_OWNER" > /dev/null
+          fi
+
+      - name: Close the issue once the site is back
+        if: steps.check.outputs.result == 'pass' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TITLE="Validator site health check failed"
+          for NUM in $(gh api "repos/$GITHUB_REPOSITORY/issues?state=open&per_page=100" \
+                         --jq ".[] | select(.title == \"$TITLE\") | .number"); do
+            gh api "repos/$GITHUB_REPOSITORY/issues/$NUM/comments" -f body="All checks pass again. Closing." > /dev/null
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/$NUM" -f state=closed > /dev/null
+          done
+
+      - name: Fail the run so GitHub also emails
+        if: steps.check.outputs.result == 'fail'
+        run: exit 1
