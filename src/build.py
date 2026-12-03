@@ -55,7 +55,7 @@ b=b.replace('src="data:image/png;base64,__LOGO_B64__"','src="data:image/png;base
 open('NCDOT_BH06_BH07_Validator_artifact.html','w').write(b)
 
 # ---------------- variant C: public web build ---------------------------------
-# There is nothing left to strip. The gate is gone from the source itself: what
+# Variant A plus public-page metadata. There is nothing left to strip. The gate is gone from the source itself: what
 # a person may do is decided by row level security on the Supabase project, and
 # all three builds now carry exactly the same code. The only difference here is
 # public-page metadata.
@@ -75,7 +75,12 @@ def public_meta(src):
       'stroke=\'white\' stroke-width=\'2.4\' fill=\'none\'/%3E%3C/svg%3E">')
     return src
 
-web=public_meta(b)                     # start from the CDN-light variant
+# The public site starts from the self-contained variant, not the CDN-light one.
+# A page that pulls Leaflet, supabase-js and its fonts from third-party CDNs draws
+# no map on any network that filters those hosts (Dec 2026: the live site showed
+# "Map library blocked" on a reviewer's network). Everything the page needs now
+# comes from github.io itself, the same host that served the page.
+web=public_meta(a)
 os.makedirs('web',exist_ok=True)
 open('web/index.html','w').write(web)
 open('web/robots.txt','w').write("User-agent: *\nAllow: /\n")

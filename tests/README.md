@@ -1,6 +1,6 @@
 # Tests
 
-Ten Playwright suites. Every endpoint is mocked — NCDOT, FHWA, Supabase, the auth
+Eleven Playwright suites. Every endpoint is mocked — NCDOT, FHWA, Supabase, the auth
 service and all six tile hosts — so none of them needs network access, and none of
 them can pass because a live service happened to answer.
 
@@ -16,6 +16,7 @@ node tests/field.test.js       dist/NCDOT_BH06_BH07_Validator.html
 node tests/approvals.test.js   dist/NCDOT_BH06_BH07_Validator.html
 node tests/traffic.test.js     dist/NCDOT_BH06_BH07_Validator.html
 node tests/detour.test.js      dist/NCDOT_BH06_BH07_Validator.html
+node tests/nocdn.test.js       docs/index.html
 ```
 
 Each takes a build as its argument and should pass on all three: `dist/`, the
@@ -42,6 +43,11 @@ road-network statistics endpoint and `geo.dot.gov` — are never contacted from 
 reviewer's machine. It also pins the failure paths: a dead database is reported
 rather than drawn as an empty state, a refused reload says so, and reloading
 while signed out asks the server for nothing.
+
+`nocdn.test.js` refuses every CDN (cdnjs, jsdelivr, unpkg, Google Fonts) and asserts the
+build asks none of them for anything, Leaflet and supabase-js still load, the map draws and the
+Basemap picker is filled. It fails on the artifact build by design, which is the one copy that
+still uses CDNs.
 
 `basemap.test.js` blocks tile hosts one at a time and asserts the map finds
 another one — Esri → Esri mirror → USGS → CARTO → NCDOT-rendered → county
