@@ -256,5 +256,7 @@ test suite rather than assumed.
 
 `dist/NCDOT_BH06_BH07_Validator.html` carries its mapping library, fonts and auth client inside
 the file. That's the copy to email to staff and the one that survives a locked-down agency
-network. All three builds now contain exactly the same application code; `docs/index.html`
-differs only in carrying public-page metadata.
+network. The public site, `docs/index.html`, is built from that same self-contained copy and
+differs only in carrying public-page metadata, so it asks no CDN for anything: a network that
+filters cdnjs, jsdelivr or Google Fonts still gets a working map. All three builds contain exactly
+the same application code.
